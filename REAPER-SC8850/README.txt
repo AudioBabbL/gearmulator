@@ -4,6 +4,10 @@ SC-8850 PART BRIDGE AND NAVIGATOR FOR REAPER
 This package connects 88emuPlayer, REAPER, and the SC-8850 front-panel
 part selection. Follow the steps below in order.
 
+With the Part Bridge running, set the MIDI channel on your keyboard or
+Virtual MIDI Keyboard and play a note. The 88emu display follows that
+channel on the current bank: channel 1 is part 01, channel 16 is part 16.
+
 88emuPlayer can load other Sound Canvas and related ROMs. This set of
 scripts is designed for the SC-8850 only. The navigator map, four MIDI
 banks A/B/C/D, selected-part readout, and front-panel sync all assume an
@@ -146,6 +150,10 @@ In the Part Bridge UI:
   4. Click the orange play/record line and choose the keyboard or
      Virtual MIDI Keyboard input.
 
+The orange input is the live playing source the bridge watches. Change
+its MIDI channel, then play a note. The 88emu front panel selects the
+matching part on the current bank.
+
 The reply input is 88emu's single MIDI output. The bank outputs are the
 four ports that feed 88emu. Switching A/B/C/D only changes which bank
 port the control track sends to.
@@ -184,9 +192,10 @@ update that arming.
 Below the create button, choose Default or one of the MIDI record modes:
 overdub, replace, touch-replace, or latch-replace.
 
-Play on the recording tracks. Notes played back from those tracks still
-sound. They do not move the 88emu display. The panel follows Part Bridge
-select commands and live MIDI input seen by the bridge.
+Play a note on the keyboard or Virtual MIDI Keyboard. The 88emu display
+moves to the part that matches that MIDI channel on the selected bank.
+Notes played back from the recording tracks still sound. They do not
+move the 88emu display.
 
 
 9. ASSIGN SHORTCUTS IF NEEDED
