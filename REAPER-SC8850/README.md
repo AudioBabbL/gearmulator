@@ -10,6 +10,8 @@ Get the modified emu88Player win/linux binaries and REAPER scripts [here](https:
 
 ## 1. Put the SC-8850 ROMs in place
 
+**Roms are user-supplied, there are no roms in this package**
+
 88emuPlayer looks for ROMs in its data folder and every subfolder:
 
 - Windows: `Documents\The Usual Suspects\88emuPlayer`
