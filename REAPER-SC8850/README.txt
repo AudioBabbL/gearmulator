@@ -224,6 +224,28 @@ Keep the Part Bridge running while you use the navigator or bank
 shortcuts.
 
 
+10. IN PRACTICE
+---------------
+This workflow is a good way to record MIDI parts on the fly while
+selecting different parts and sounds from 88emu.
+
+In the current setup, those takes land in one MIDI item per bank. Each
+item holds multichannel MIDI for that bank.
+
+If individual MIDI channels are needed afterwards, use REAPER's Explode
+item function.
+
+If certain parts should be dropped, or edited on their own before
+exploding, open the MIDI editor and choose Filter. Filter by channel so
+only those notes appear.
+
+The current limitation is freeze or print of the MIDI audio. 88emuPlayer
+runs as a standalone, so that REAPER freeze/print path is not available.
+
+A possible later development is an automation system that solo-renders
+individual MIDI parts from 88emu through its Render to WAV function.
+
+
 FILES
 -----
 README.txt / README.md             this setup guide
