@@ -13,7 +13,6 @@ Get the modified emu88Player win/linux binaries and REAPER scripts [here](https:
 88emuPlayer looks for ROMs in its data folder and every subfolder:
 
 - Windows: `Documents\The Usual Suspects\88emuPlayer`
-- macOS: `~/Documents/The Usual Suspects/88emuPlayer`
 - Linux: `~/.local/share/The Usual Suspects/88emuPlayer`
 
 A subfolder such as `roms/sc8850` is fine. The files are identified by content, so the names can vary. A complete SC-8850 set needs:
