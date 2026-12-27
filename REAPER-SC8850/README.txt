@@ -13,6 +13,9 @@ scripts is designed for the SC-8850 only. The navigator map, four MIDI
 banks A/B/C/D, selected-part readout, and front-panel sync all assume an
 SC-8850.
 
+Get the modified binaries and REAPER scripts here:
+https://github.com/AudioBabbL/gearmulator/releases/tag/88emu-sc8850
+
 
 1. PUT THE SC-8850 ROMS IN PLACE
 --------------------------------

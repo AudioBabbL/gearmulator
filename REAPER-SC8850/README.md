@@ -6,6 +6,8 @@ With the Part Bridge running, set the MIDI channel on your keyboard or Virtual M
 
 88emuPlayer can load other Sound Canvas and related ROMs. This set of scripts is designed for the SC-8850 only. The navigator map, four MIDI banks A/B/C/D, selected-part readout, and front-panel sync all assume an SC-8850.
 
+Get the modified binaries and REAPER scripts [here](https://github.com/AudioBabbL/gearmulator/releases/tag/88emu-sc8850).
+
 ## 1. Put the SC-8850 ROMs in place
 
 88emuPlayer looks for ROMs in its data folder and every subfolder:
