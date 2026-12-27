@@ -51,6 +51,8 @@ Linux:
 
 The SC-8850 has four MIDI inputs and one MIDI output. Leave the device on SC-8850 and wait until it has finished booting.
 
+While working in REAPER it helps to keep the 88emuPlayer window on top. On Windows, a tool such as Microsoft PowerToys can pin it. On modern Linux desktops this is usually built in, for example **Alt+Space → Always on Top**.
+
 ## 4. Enable the ports in REAPER
 
 Open **Options → Preferences → Audio → MIDI Devices**.
