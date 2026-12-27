@@ -203,17 +203,17 @@ move the 88emu display.
 In the Actions window, select an action, click Add next to Shortcuts,
 and press the key you want.
 
-Example numpad layout, Num Lock on.
+Example numpad layout, Num Lock off.
 See Example-Reaper-NumPad-assign.png
 
-  Num 2    SC8850_Next_Instrument.lua
-  Num 8    SC8850_Previous_Instrument.lua
-  Num 6    SC8850_Next_Variation.lua
-  Num 4    SC8850_Previous_Variation.lua
-  Num 7    SC8850_Select_Bank_A.lua
-  Num 9    SC8850_Select_Bank_B.lua
-  Num 1    SC8850_Select_Bank_C.lua
-  Num 3    SC8850_Select_Bank_D.lua
+  Down     SC8850_Next_Instrument.lua
+  Up       SC8850_Previous_Instrument.lua
+  Right    SC8850_Next_Variation.lua
+  Left     SC8850_Previous_Variation.lua
+  Home     SC8850_Select_Bank_A.lua
+  PgUp     SC8850_Select_Bank_B.lua
+  End      SC8850_Select_Bank_C.lua
+  PgDn     SC8850_Select_Bank_D.lua
 
 The navigator sends bank and program changes to the selected part.
 A01 is MIDI channel 1 on bank A; D16 is MIDI channel 16 on bank D.

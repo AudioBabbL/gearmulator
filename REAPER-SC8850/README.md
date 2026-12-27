@@ -132,20 +132,20 @@ Play a note on the keyboard or Virtual MIDI Keyboard. The 88emu display moves to
 
 In the Actions window, select an action, click **Add** next to Shortcuts, and press the key you want.
 
-Example numpad layout, Num Lock on:
+Example numpad layout, Num Lock off:
 
 ![Example REAPER numpad assignments](Example-Reaper-NumPad-assign.png)
 
 | Key | Action |
 | --- | --- |
-| Num 2 | Next instrument |
-| Num 8 | Previous instrument |
-| Num 6 | Next variation |
-| Num 4 | Previous variation |
-| Num 7 | Bank A |
-| Num 9 | Bank B |
-| Num 1 | Bank C |
-| Num 3 | Bank D |
+| Down | Next instrument |
+| Up | Previous instrument |
+| Right | Next variation |
+| Left | Previous variation |
+| Home | Bank A |
+| PgUp | Bank B |
+| End | Bank C |
+| PgDn | Bank D |
 
 Keep the Part Bridge running while you use the navigator or bank shortcuts.
 
