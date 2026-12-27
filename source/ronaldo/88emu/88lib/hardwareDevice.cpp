@@ -1,6 +1,9 @@
 #include "88lib/hardwareDevice.h"
 
+#include "88lib/gs/gs.h"
 #include "88lib/rom/romloader.h"
+#include "88lib/sc8850PartControl.h"
+#include "synthLib/frontPanelSysex.h"
 #include "88lib/boards/sc88.h"
 #include "88lib/boards/sc8850.h"
 #include "88lib/boards/sc8820.h"
@@ -265,7 +268,7 @@ namespace emu88Lib
 			const auto buttons = static_cast<uint32_t>(_boot.initialPanelButtons);
 			if(m_sc88Pro) m_sc88Pro->setButtons(buttons);
 			else if(m_sc88) m_sc88->setButtons(buttons);
-			else if(m_sc8850) m_sc8850->setButtons(buttons);
+			else if(m_sc8850) setSc8850Buttons(buttons);
 			else if(m_sc55) m_sc55->setButtons(buttons);
 			else if(m_la) m_la->setButtons(buttons);
 			else if(m_cm64) m_cm64->setButtons(buttons);
@@ -412,9 +415,295 @@ namespace emu88Lib
 		return m_mv30Parts;
 	}
 
-	bool HardwareDevice::sendMidi(const synthLib::SMidiEvent& _event,
-	                              std::vector<synthLib::SMidiEvent>&)
+	int HardwareDevice::selectedPart() const
 	{
+		if(m_pendingPart >= 0)
+			return m_pendingPart;
+		return m_sc8850 ? m_sc8850->selectedFrontPanelPart() : -1;
+	}
+
+	bool HardwareDevice::selectPart(const int _linear)
+	{
+		if(!m_sc8850 || _linear < 0 || _linear > 63)
+			return false;
+
+		const auto current = m_sc8850->selectedFrontPanelPart();
+		const auto currentBank = current >= 0 ? current / 16 : -1;
+		const auto newBank = _linear / 16;
+		m_pendingPart = _linear;
+		if(currentBank == newBank)
+		{
+			cancelPartBankSwitch();
+			m_pendingPart = -1;
+			return m_sc8850->setSelectedFrontPanelPart(static_cast<uint8_t>(_linear));
+		}
+
+		if(m_partBankSwitchPhase != PartBankSwitchPhase::Idle && m_partBankSwitchBank == newBank)
+			return true;
+		startPartBankSwitch(newBank);
+		return true;
+	}
+
+	uint32_t HardwareDevice::partBankSwitchButtonMask() const
+	{
+		if(m_partBankSwitchPhase != PartBankSwitchPhase::Hold || m_partBankSwitchBank < 0 || m_partBankSwitchBank > 3)
+			return 0;
+		return sc8850ButtonBit(static_cast<Sc8850Button>(static_cast<uint8_t>(Sc8850Button::F1) + m_partBankSwitchBank));
+	}
+
+	void HardwareDevice::setSc8850Buttons(uint32_t _buttons)
+	{
+		if(!m_sc8850)
+			return;
+		m_hostPanelButtons = _buttons;
+		m_sc8850->setButtons(_buttons | partBankSwitchButtonMask());
+	}
+
+	void HardwareDevice::startPartBankSwitch(const int _bank)
+	{
+		cancelPartBankSwitch();
+		m_partBankSwitchBank = _bank;
+		m_partBankSwitchPhase = PartBankSwitchPhase::Hold;
+		m_partBankSwitchUntil = m_renderedSamples + g_minimumPanelEdgeSamples;
+		if(m_sc8850)
+			m_sc8850->setButtons(m_hostPanelButtons | partBankSwitchButtonMask());
+	}
+
+	void HardwareDevice::cancelPartBankSwitch()
+	{
+		if(m_sc8850 && m_partBankSwitchPhase == PartBankSwitchPhase::Hold)
+			m_sc8850->setButtons(m_hostPanelButtons);
+		m_partBankSwitchPhase = PartBankSwitchPhase::Idle;
+		m_partBankSwitchBank = -1;
+		m_partBankSwitchUntil = 0;
+	}
+
+	void HardwareDevice::servicePartBankSwitch()
+	{
+		if(!m_sc8850 || m_pendingPart < 0 || m_partBankSwitchPhase == PartBankSwitchPhase::Idle)
+			return;
+
+		const auto firmwarePart = m_sc8850->selectedFrontPanelPart();
+		const auto firmwareBank = firmwarePart >= 0 ? firmwarePart / 16 : -1;
+		switch(m_partBankSwitchPhase)
+		{
+		case PartBankSwitchPhase::Hold:
+			if(m_renderedSamples < m_partBankSwitchUntil)
+				return;
+			if(firmwareBank == m_partBankSwitchBank || m_renderedSamples >= m_partBankSwitchUntil + 512)
+			{
+				m_sc8850->setButtons(m_hostPanelButtons);
+				m_partBankSwitchPhase = PartBankSwitchPhase::Release;
+				m_partBankSwitchUntil = m_renderedSamples + g_minimumPanelEdgeSamples;
+			}
+			return;
+		case PartBankSwitchPhase::Release:
+			if(m_renderedSamples < m_partBankSwitchUntil)
+				return;
+			m_partBankSwitchPhase = PartBankSwitchPhase::Write;
+			[[fallthrough]];
+		case PartBankSwitchPhase::Write:
+			m_sc8850->setSelectedFrontPanelPart(static_cast<uint8_t>(m_pendingPart));
+			m_pendingPart = -1;
+			m_partBankSwitchPhase = PartBankSwitchPhase::Idle;
+			m_partBankSwitchBank = -1;
+			m_partBankSwitchUntil = 0;
+			return;
+		case PartBankSwitchPhase::Idle:
+			return;
+		}
+	}
+
+	void HardwareDevice::replySelectedPart(std::vector<synthLib::SMidiEvent>& _midiOut, const uint8_t _command,
+	                                       const synthLib::SMidiEvent& _request)
+	{
+		const auto linear = selectedPart();
+		if(linear < 0)
+			return;
+		auto& event = _midiOut.emplace_back(synthLib::MidiEventSource::Device);
+		event.sysex = sc8850Part::begin(static_cast<sc8850Part::Command>(_command));
+		event.sysex.push_back(static_cast<uint8_t>(linear));
+		event.sysex.push_back(static_cast<uint8_t>(linear / 16));
+		event.sysex.push_back(static_cast<uint8_t>(linear % 16 + 1));
+		sc8850Part::finish(event.sysex);
+		event.port = _request.port;
+		event.offset = _request.offset;
+		event.replyTo = _request.source;
+	}
+
+	bool HardwareDevice::handlePartControlSysex(const synthLib::SMidiEvent& _event,
+	                                            std::vector<synthLib::SMidiEvent>& _midiOut)
+	{
+		if(_event.sysex.empty() || !synthLib::fp::isFrontPanel(_event.sysex))
+			return false;
+
+		// Emulator-only frames never go to firmware, whether this board understands them or not.
+		if(!m_sc8850 || !sc8850Part::isOurs(_event.sysex) ||
+		   _event.sysex.size() < synthLib::fp::g_headerSize + 2)
+			return true;
+
+		const auto* payload = _event.sysex.data() + synthLib::fp::g_typeIndex + 1;
+		const auto payloadSize = _event.sysex.size() - synthLib::fp::g_typeIndex - 2;
+		if(payloadSize < 1)
+			return true;
+
+		const auto command = static_cast<sc8850Part::Command>(payload[0]);
+		const auto linearNow = selectedPart();
+
+		auto queueRq1 = [this, &_event](const int _linear)
+		{
+			if(_linear < 0)
+				return;
+			const auto part = static_cast<uint8_t>(_linear % 16);
+			const auto port = static_cast<uint8_t>(_linear / 16);
+			auto send = [&](const uint32_t _address, const uint32_t _size)
+			{
+				synthLib::SMidiEvent request(synthLib::MidiEventSource::Internal);
+				const auto message = gs::rq1(_address, _size);
+				request.sysex.assign(message.begin(), message.end());
+				request.port = port;
+				request.offset = _event.offset;
+				m_midiIn.push_back(std::move(request));
+			};
+			send(gs::partAddress(part, gs::PartParam::ToneNumber), 2);
+			send(gs::partAddress(part, gs::PartParam::Level), 1);
+			send(gs::partAddress(part, gs::PartParam::Pan), 1);
+			send(gs::partAddress(part, gs::PartParam::RxChannel), 1);
+			send(gs::partAddress(part, gs::PartParam::UseForRhythm), 1);
+		};
+
+		switch(command)
+		{
+		case sc8850Part::Command::ProbeSelected:
+			// Replies reuse command 01 and add linear/group/part. A same-port MIDI loop
+			// feeds those replies back in; only the bare request may answer.
+			if(payloadSize == 1)
+				replySelectedPart(_midiOut, payload[0], _event);
+			break;
+		case sc8850Part::Command::SetSelected:
+			{
+				int linear = -1;
+				if(payloadSize == 2)
+					linear = payload[1];
+				else if(payloadSize == 3 && payload[1] < 4 && payload[2] >= 1 && payload[2] <= 16)
+					linear = payload[1] * 16 + payload[2] - 1;
+				if(linear >= 0 && linear < 64)
+					selectPart(linear);
+				if(payloadSize == 2 || payloadSize == 3)
+					replySelectedPart(_midiOut, static_cast<uint8_t>(sc8850Part::Command::ProbeSelected), _event);
+			}
+			break;
+		case sc8850Part::Command::Previous:
+			if(payloadSize == 1)
+			{
+				if(linearNow >= 0)
+					selectPart((linearNow + 63) % 64);
+				replySelectedPart(_midiOut, static_cast<uint8_t>(sc8850Part::Command::ProbeSelected), _event);
+			}
+			break;
+		case sc8850Part::Command::Next:
+			if(payloadSize == 1)
+			{
+				if(linearNow >= 0)
+					selectPart((linearNow + 1) % 64);
+				replySelectedPart(_midiOut, static_cast<uint8_t>(sc8850Part::Command::ProbeSelected), _event);
+			}
+			break;
+		case sc8850Part::Command::ProbePartState:
+			{
+				if(payloadSize != 1 && payloadSize != 2)
+					break;
+				int linear = linearNow;
+				if(payloadSize == 2)
+					linear = payload[1] < 64 ? payload[1] : -1;
+				if(linear >= 0)
+				{
+					auto& event = _midiOut.emplace_back(synthLib::MidiEventSource::Device);
+					event.sysex = sc8850Part::begin(sc8850Part::Command::ProbePartState);
+					event.sysex.push_back(static_cast<uint8_t>(linear));
+					event.sysex.push_back(static_cast<uint8_t>(linear / 16));
+					event.sysex.push_back(static_cast<uint8_t>(linear % 16 + 1));
+					sc8850Part::finish(event.sysex);
+					event.port = _event.port;
+					event.offset = _event.offset;
+					event.replyTo = _event.source;
+					queueRq1(linear);
+				}
+			}
+			break;
+		case sc8850Part::Command::PeekWorkRam:
+			if(payloadSize == 10)
+			{
+				const auto address = static_cast<uint32_t>(synthLib::fp::readNibbles(payload + 1, 8));
+				const auto count = payload[9];
+				if(count >= 1 && count <= 16)
+				{
+					auto& event = _midiOut.emplace_back(synthLib::MidiEventSource::Device);
+					event.sysex = sc8850Part::begin(sc8850Part::Command::PeekWorkRam);
+					event.sysex.push_back(count);
+					for(uint8_t i = 0; i < count; ++i)
+					{
+						const auto value = m_sc8850->workRamRead8(address + i);
+						event.sysex.push_back(static_cast<uint8_t>((value >> 4) & 0x0f));
+						event.sysex.push_back(static_cast<uint8_t>(value & 0x0f));
+					}
+					sc8850Part::finish(event.sysex);
+					event.port = _event.port;
+					event.offset = _event.offset;
+					event.replyTo = _event.source;
+				}
+			}
+			break;
+		case sc8850Part::Command::PokeWorkRam:
+			if(payloadSize == 11)
+			{
+				const auto address = static_cast<uint32_t>(synthLib::fp::readNibbles(payload + 1, 8));
+				const auto value = static_cast<uint8_t>(synthLib::fp::readNibbles(payload + 9, 2));
+				m_sc8850->workRamWrite8(address, value);
+			}
+			break;
+		default:
+			break;
+		}
+		return true;
+	}
+
+	void HardwareDevice::rememberOutgoingGsDt1(const synthLib::SMidiEvent& _event)
+	{
+		if(!m_sc8850 || _event.sysex.empty())
+			return;
+		gs::Dt1 dt1;
+		if(!gs::parseDt1(_event.sysex.data(), _event.sysex.size(), dt1))
+			return;
+		m_recentGsDt1.push_back(_event.sysex);
+		while(m_recentGsDt1.size() > 32)
+			m_recentGsDt1.pop_front();
+	}
+
+	bool HardwareDevice::isLoopedGsDt1(const synthLib::SMidiEvent& _event) const
+	{
+		if(!m_sc8850 || _event.sysex.empty() || m_recentGsDt1.empty())
+			return false;
+		gs::Dt1 dt1;
+		if(!gs::parseDt1(_event.sysex.data(), _event.sysex.size(), dt1))
+			return false;
+		for(const auto& recent : m_recentGsDt1)
+		{
+			if(recent == _event.sysex)
+				return true;
+		}
+		return false;
+	}
+
+	bool HardwareDevice::sendMidi(const synthLib::SMidiEvent& _event,
+	                              std::vector<synthLib::SMidiEvent>& _midiOut)
+	{
+		if(handlePartControlSysex(_event, _midiOut))
+			return true;
+		// Shared MIDI ports feed GS dumps back into the board. A DT1 that matches one
+		// just sent would rewrite the tone that dump described and undo a later change.
+		if(isLoopedGsDt1(_event))
+			return true;
 		m_midiIn.push_back(_event);
 		return true;
 	}
@@ -561,7 +850,7 @@ namespace emu88Lib
 			const auto buttons = static_cast<uint32_t>(command.wide);
 			if(m_sc88Pro) m_sc88Pro->setButtons(buttons);
 			else if(m_sc88) m_sc88->setButtons(buttons);
-			else if(m_sc8850) m_sc8850->setButtons(buttons);
+			else if(m_sc8850) setSc8850Buttons(buttons);
 			else if(m_sc55) m_sc55->setButtons(buttons);
 			else if(m_la) m_la->setButtons(buttons);
 			else if(m_cm64) m_cm64->setButtons(buttons);
@@ -736,6 +1025,7 @@ namespace emu88Lib
 					trackMidiActivity(event);
 				}
 			}
+			servicePartBankSwitch();
 			// With an analogue model each DAC frame is held for several output samples.
 			if(m_holdPhase == 0)
 			{
@@ -744,7 +1034,10 @@ namespace emu88Lib
 				const auto firstOutput = m_midiOut.size();
 				readMidiOutFromBoard(m_midiOut);
 				for(auto j = firstOutput; j < m_midiOut.size(); ++j)
+				{
 					m_midiOut[j].offset = static_cast<uint32_t>(i);
+					rememberOutgoingGsDt1(m_midiOut[j]);
+				}
 			}
 			writeOutputSample(_outputs, i);
 		}

@@ -485,6 +485,36 @@ namespace emu88Lib
 		return m_machine.bus().read32(_address);
 	}
 
+	uint8_t Sc8850::workRamRead8(const uint32_t _address) const
+	{
+		if(_address < WorkRamBase || _address >= WorkRamBase + WorkRamSize)
+			return 0;
+		return const_cast<sh2::Machine&>(m_machine).bus().read8(_address);
+	}
+
+	void Sc8850::workRamWrite8(const uint32_t _address, const uint8_t _value)
+	{
+		if(_address < WorkRamBase || _address >= WorkRamBase + WorkRamSize)
+			return;
+		m_machine.bus().write8(_address, _value);
+	}
+
+	int Sc8850::selectedFrontPanelPart() const
+	{
+		const auto linear = workRamRead8(FrontPanelPartAddress);
+		return linear < 64 ? linear : -1;
+	}
+
+	bool Sc8850::setSelectedFrontPanelPart(const uint8_t _linear)
+	{
+		if(_linear >= 64)
+			return false;
+		// Firmware treats the selection as a big-endian word at 0x01060348; the high byte stays 0.
+		workRamWrite8(FrontPanelPartAddress - 1, 0);
+		workRamWrite8(FrontPanelPartAddress, _linear);
+		return true;
+	}
+
 	void Sc8850::tickUsb()
 	{
 		if(!m_usb.ready()) return;

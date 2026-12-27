@@ -94,6 +94,8 @@ namespace emu88Player
         {
             auto state = holder->deviceManager.createStateXml();
             m_processor.config().setValue("audioSetup", state.get());
+            if (m_processor.jackMidi())
+                m_processor.jackMidi()->persist();
             m_processor.config().saveIfNeeded();
         }
     }

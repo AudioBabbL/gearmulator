@@ -200,6 +200,10 @@ EMU88_EXPORT emu88_return_code emu88_play_msg_on_port(emu88_context context, uns
 /* One complete SysEx, F0 ... F7. */
 EMU88_EXPORT emu88_return_code emu88_play_sysex(emu88_context context, const uint8_t* sysex, uint32_t length);
 EMU88_EXPORT emu88_return_code emu88_play_sysex_on_port(emu88_context context, unsigned port, const uint8_t* sysex, uint32_t length);
+/* Copies the next SysEx the device produced since the last render, discarding short messages in
+ * front of it. Returns the length, or 0 when none is waiting. A buffer that is too small keeps
+ * the message queued and returns the length it needs. */
+EMU88_EXPORT size_t emu88_take_sysex_out(emu88_context context, uint8_t* buffer, size_t buffer_size);
 /* Raw wire bytes. Running status is honoured, and a message may span calls. */
 EMU88_EXPORT emu88_return_code emu88_parse_stream(emu88_context context, const uint8_t* stream, uint32_t length);
 EMU88_EXPORT emu88_return_code emu88_parse_stream_on_port(emu88_context context, unsigned port, const uint8_t* stream, uint32_t length);
@@ -234,6 +238,9 @@ EMU88_EXPORT uint32_t emu88_get_panel_leds(emu88_context context);
 EMU88_EXPORT size_t emu88_get_display_text(emu88_context context, unsigned screen, char* buffer, size_t buffer_size);
 /* Whether that display is switched on, 1 or 0. */
 EMU88_EXPORT int emu88_is_display_on(emu88_context context, unsigned screen);
+/* SC-8850 front-panel part, linear 0-63 (A01=0 … D16=63), or -1 on any other board. */
+EMU88_EXPORT int emu88_get_sc8850_selected_part(emu88_context context);
+EMU88_EXPORT emu88_return_code emu88_select_sc8850_part(emu88_context context, int linear);
 
 /* == Audio ==
  * `length` counts stereo frames; `stream` takes 2 * length interleaved samples. Rendering a

@@ -6,6 +6,7 @@
 #include "88lib/rom/romloader.h"
 #include "jucePlayerLib/audioRouting.h"
 #include "jucePlayerLib/midiInputRouting.h"
+#include "jucePlayerLib/jackMidiBridge.h"
 #include "jucePlayerLib/portMidiBridge.h"
 #include "juceUiLib/messageBox.h"
 #include "juce_audio_utils/juce_audio_utils.h"
@@ -23,6 +24,22 @@ namespace emu88Player
 {
     namespace
     {
+        juce::Array<juce::MidiDeviceInfo> midiInputs()
+        {
+            auto devices = juce::MidiInput::getAvailableDevices();
+            for (const auto& device : jucePlayer::JackMidiBridge::getInputDevices())
+                devices.add(device);
+            return devices;
+        }
+
+        juce::Array<juce::MidiDeviceInfo> midiOutputs()
+        {
+            auto devices = juce::MidiOutput::getAvailableDevices();
+            for (const auto& device : jucePlayer::JackMidiBridge::getOutputDevices())
+                devices.add(device);
+            return devices;
+        }
+
         juce::MidiDeviceInfo resolveMidi(const juce::Array<juce::MidiDeviceInfo>& devices, const std::string& value)
         {
             for (const auto& device : devices)
@@ -52,9 +69,9 @@ namespace emu88Player
                 for (const auto& name : type->getDeviceNames(false))
                     std::cout << "  " << name << '\n';
             }
-            for (const auto& info : juce::MidiInput::getAvailableDevices())
+            for (const auto& info : midiInputs())
                 std::cout << "MIDI IN  " << info.identifier << "\t" << info.name << '\n';
-            for (const auto& info : juce::MidiOutput::getAvailableDevices())
+            for (const auto& info : midiOutputs())
                 std::cout << "MIDI OUT " << info.identifier << "\t" << info.name << '\n';
         }
 
@@ -145,6 +162,7 @@ namespace emu88Player
             {
                 xml->deleteAllChildElementsWithTagName("MIDIINPUT");
                 juce::XmlElement routes("MIDIINPUTGROUPS");
+                juce::XmlElement jackRoutes("JACKMIDIINPUTGROUPS");
                 struct InputRoute
                 {
                     juce::MidiDeviceInfo info;
@@ -155,7 +173,7 @@ namespace emu88Player
                 {
                     if (input.value == "none")
                         continue;
-                    const auto info = resolveMidi(juce::MidiInput::getAvailableDevices(), input.value);
+                    const auto info = resolveMidi(midiInputs(), input.value);
                     const auto existing = std::find_if(selected.begin(), selected.end(), [&](const InputRoute& route)
                                                        { return route.info.identifier == info.identifier; });
                     if (existing == selected.end())
@@ -165,6 +183,14 @@ namespace emu88Player
                 }
                 for (const auto& route : selected)
                 {
+                    if (jucePlayer::JackMidiBridge::isJackIdentifier(route.info.identifier))
+                    {
+                        auto* input = jackRoutes.createNewChildElement("INPUT");
+                        input->setAttribute("name", route.info.name);
+                        input->setAttribute("identifier", route.info.identifier);
+                        input->setAttribute("groups", route.groups);
+                        continue;
+                    }
                     auto* device = xml->createNewChildElement("MIDIINPUT");
                     device->setAttribute("name", route.info.name);
                     device->setAttribute("identifier", route.info.identifier);
@@ -175,14 +201,25 @@ namespace emu88Player
                 }
                 // MidiInputRouting consumes this saved routing table after JUCE opens the selected inputs.
                 config.setValue("midiInputGroups", &routes);
+                config.setValue("jackMidiInputGroups", &jackRoutes);
             }
             if (options.has("midi-out"))
             {
                 const auto info = options.get("midi-out") == "none"
                     ? juce::MidiDeviceInfo{}
-                    : resolveMidi(juce::MidiOutput::getAvailableDevices(), options.get("midi-out"));
-                xml->setAttribute("defaultMidiOutput", info.name);
-                xml->setAttribute("defaultMidiOutputDevice", info.identifier);
+                    : resolveMidi(midiOutputs(), options.get("midi-out"));
+                if (jucePlayer::JackMidiBridge::isJackIdentifier(info.identifier))
+                {
+                    xml->setAttribute("defaultMidiOutput", "");
+                    xml->setAttribute("defaultMidiOutputDevice", "");
+                    config.setValue("jackMidiOutput", info.identifier);
+                }
+                else
+                {
+                    xml->setAttribute("defaultMidiOutput", info.name);
+                    xml->setAttribute("defaultMidiOutputDevice", info.identifier);
+                    config.setValue("jackMidiOutput", "");
+                }
             }
             return xml;
         }
@@ -429,12 +466,45 @@ namespace emu88Player
                     if (!holder->deviceManager.isMidiInputDeviceEnabled(input->getStringAttribute("identifier")))
                         throw std::runtime_error("Cannot open MIDI input: " +
                                                  input->getStringAttribute("name").toStdString());
-            if (options.has("midi-out") && options.get("midi-out") != "none" &&
-                !holder->deviceManager.getDefaultMidiOutput())
-                throw std::runtime_error("Cannot open requested MIDI output.");
             auto* processor = dynamic_cast<Processor*>(holder->processor.get());
             if (!processor)
                 throw std::runtime_error("Unable to create player.");
+            if (auto* jack = processor->jackMidi())
+            {
+                if (!options.midiInputs.empty())
+                {
+                    juce::Array<juce::MidiDeviceInfo> jackInputs;
+                    std::vector<uint8_t> jackGroups;
+                    for (const auto& input : options.midiInputs)
+                    {
+                        if (input.value == "none")
+                            continue;
+                        const auto info = resolveMidi(midiInputs(), input.value);
+                        if (!jucePlayer::JackMidiBridge::isJackIdentifier(info.identifier))
+                            continue;
+                        jackInputs.add(info);
+                        jackGroups.push_back(input.groups);
+                    }
+                    jack->applyCliInputs(jackInputs, jackGroups);
+                }
+                if (options.has("midi-out"))
+                {
+                    if (options.get("midi-out") == "none")
+                        jack->applyCliOutput({});
+                    else
+                    {
+                        const auto info = resolveMidi(midiOutputs(), options.get("midi-out"));
+                        jack->applyCliOutput(jucePlayer::JackMidiBridge::isJackIdentifier(info.identifier)
+                                                 ? info.identifier
+                                                 : juce::String{});
+                    }
+                }
+            }
+            if (options.has("midi-out") && options.get("midi-out") != "none" &&
+                !jucePlayer::JackMidiBridge::isJackIdentifier(
+                    resolveMidi(midiOutputs(), options.get("midi-out")).identifier) &&
+                !holder->deviceManager.getDefaultMidiOutput())
+                throw std::runtime_error("Cannot open requested MIDI output.");
             audioRouting =
                 std::make_unique<jucePlayer::AudioRouting>(holder->deviceManager, *config, [processor](bool reverse)
                                                            { processor->setReverseOutputChannels(reverse); });

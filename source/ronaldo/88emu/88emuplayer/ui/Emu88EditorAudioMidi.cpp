@@ -4,6 +4,7 @@
 #include "RmlUi/Core/StringUtilities.h"
 #include "jucePlayerLib/audioRouting.h"
 #include "jucePlayerLib/midiInputRouting.h"
+#include "jucePlayerLib/jackMidiBridge.h"
 #include "jucePlayerLib/portMidiBridge.h"
 #include "juceRmlUi/rmlElemButton.h"
 #include "juceRmlUi/rmlElemComboBox.h"
@@ -331,12 +332,20 @@ namespace emu88Player
         for (int i = midiOutputs.size(); --i >= 0;)
             if (jucePlayer::PortMidiBridge::isOwnVirtualPortName(midiOutputs[i].name))
                 midiOutputs.remove(i);
+        if (auto* jack = m_processor.jackMidi())
+        {
+            for (const auto& device : jucePlayer::JackMidiBridge::getOutputDevices(jack->clientName()))
+                if (!jack->isOwnPortName(device.name))
+                    midiOutputs.add(device);
+        }
         std::vector<Rml::String> midiOutputLabels{"<none>"};
         int selectedMidiOutput = 0;
+        const auto jackOutput = m_processor.jackMidi() ? m_processor.jackMidi()->outputIdentifier() : juce::String{};
         for (int i = 0; i < midiOutputs.size(); ++i)
         {
             midiOutputLabels.push_back(midiOutputs[i].name.toStdString());
-            if (midiOutputs[i].identifier == manager.getDefaultMidiOutputIdentifier())
+            if (jackOutput.isNotEmpty() ? midiOutputs[i].identifier == jackOutput
+                                        : midiOutputs[i].identifier == manager.getDefaultMidiOutputIdentifier())
                 selectedMidiOutput = i + 1;
         }
         if (auto* midiOutputCombo = combo("midiOutputDevice"))
@@ -349,8 +358,20 @@ namespace emu88Player
                     const auto index = midiOutputCombo->getSelectedIndex() - 1;
                     if (auto* currentHolder = juce::StandalonePluginHolder::getInstance())
                     {
-                        currentHolder->deviceManager.setDefaultMidiOutputDevice(
-                            index >= 0 && index < midiOutputs.size() ? midiOutputs[index].identifier : juce::String{});
+                        const auto identifier =
+                            index >= 0 && index < midiOutputs.size() ? midiOutputs[index].identifier : juce::String{};
+                        if (jucePlayer::JackMidiBridge::isJackIdentifier(identifier))
+                        {
+                            currentHolder->deviceManager.setDefaultMidiOutputDevice({});
+                            if (m_processor.jackMidi())
+                                m_processor.jackMidi()->setOutputIdentifier(identifier);
+                        }
+                        else
+                        {
+                            if (m_processor.jackMidi())
+                                m_processor.jackMidi()->setOutputIdentifier({});
+                            currentHolder->deviceManager.setDefaultMidiOutputDevice(identifier);
+                        }
                         persistAudioMidiSettings();
                     }
                 });
@@ -386,6 +407,12 @@ namespace emu88Player
             for (int i = midiInputs.size(); --i >= 0;)
                 if (jucePlayer::PortMidiBridge::isOwnVirtualPortName(midiInputs[i].name))
                     midiInputs.remove(i);
+            if (auto* jack = m_processor.jackMidi())
+            {
+                for (const auto& device : jucePlayer::JackMidiBridge::getInputDevices(jack->clientName()))
+                    if (!jack->isOwnPortName(device.name))
+                        midiInputs.add(device);
+            }
             if (auto* empty = m_settingsRoot->GetElementById("midiInputEmpty"))
                 juceRmlUi::helper::setVisible(empty, midiInputs.isEmpty());
             // Groups the current device lacks stay selectable, dimmed: their messages are dropped.
@@ -398,8 +425,9 @@ namespace emu88Player
                 entry->RemoveProperty(Rml::PropertyId::Display);
                 auto* label = juceRmlUi::helper::findChild(entry.get(), "label");
                 label->SetInnerRML(Rml::StringUtilities::EncodeRml(device.name.toStdString()));
-                const auto groups =
-                    m_processor.midiInputRouting() ? m_processor.midiInputRouting()->groups(device.identifier) : 0;
+                const auto groups = jucePlayer::JackMidiBridge::isJackIdentifier(device.identifier)
+                    ? (m_processor.jackMidi() ? m_processor.jackMidi()->groups(device.identifier) : 0)
+                    : (m_processor.midiInputRouting() ? m_processor.midiInputRouting()->groups(device.identifier) : 0);
                 for (uint8_t group = 0; group < 4; ++group)
                 {
                     const auto groupName = std::string(1, static_cast<char>('A' + group));
@@ -416,6 +444,19 @@ namespace emu88Player
                         button,
                         [this, button, group, device]
                         {
+                            if (jucePlayer::JackMidiBridge::isJackIdentifier(device.identifier))
+                            {
+                                if (!m_processor.jackMidi())
+                                    return;
+                                m_processor.jackMidi()->setGroups(
+                                    device,
+                                    static_cast<uint8_t>(m_processor.jackMidi()->groups(device.identifier) ^
+                                                         (1u << group)));
+                                const auto now = m_processor.jackMidi()->groups(device.identifier);
+                                juceRmlUi::ElemButton::setChecked(button, ((now >> group) & 1) != 0);
+                                persistAudioMidiSettings();
+                                return;
+                            }
                             if (!m_processor.midiInputRouting())
                                 return;
                             m_processor.midiInputRouting()->setGroups(

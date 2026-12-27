@@ -2,6 +2,7 @@
 #include "88emuplayer/app/Emu88LaunchOptions.h"
 
 #include "88emuplayer/ui/Emu88Editor.h"
+#include "jucePlayerLib/jackMidiBridge.h"
 #include "jucePlayerLib/portMidiBridge.h"
 
 #include "88lib/boards/proe.h"
@@ -161,6 +162,19 @@ namespace emu88Player
 			}, m_config->getValue("virtualPortName", "88emu").toStdString(), 4);
 			m_portMidiBridge->setEnabled(portMidiEnabled);
 		}
+		if constexpr(jucePlayer::JackMidiBridge::isSupported())
+		{
+			m_jackMidiBridge = std::make_unique<jucePlayer::JackMidiBridge>(
+				[this](synthLib::SMidiEvent _event)
+				{
+					const juce::ScopedLock lock(getCallbackLock());
+					if(m_engine && _event.port < midiPortCount() && !m_dataRequestsRunning.load(std::memory_order_acquire))
+						deliverMidi(_event);
+				},
+				[this](const juce::MidiMessage& _message, const uint8_t _groups) { addLiveMidi(_message, _groups); },
+				m_config->getValue("virtualPortName", "88emu").toStdString(), 4, *m_config);
+			m_jackMidiBridge->setVirtualPortsEnabled(portMidiEnabled);
+		}
 	}
 
 	Processor::~Processor()
@@ -170,6 +184,7 @@ namespace emu88Player
 			m_dataRequestThread.join();
 		// A take that was never saved is scratch data, so it goes with the app.
 		stopRecording().deleteFile();
+		m_jackMidiBridge.reset();
 		m_portMidiBridge.reset();
 	}
 
@@ -590,6 +605,8 @@ namespace emu88Player
 		m_portMidiEnabled.store(_enabled, std::memory_order_release);
 		if(m_portMidiBridge)
 			m_portMidiBridge->setEnabled(_enabled);
+		if(m_jackMidiBridge)
+			m_jackMidiBridge->setVirtualPortsEnabled(_enabled);
 		m_config->setValue("portMidiEnabled", _enabled);
 		m_config->saveIfNeeded();
 	}
@@ -707,6 +724,8 @@ namespace emu88Player
 		{
 			if(m_portMidiBridge)
 				m_portMidiBridge->enqueueOutput(event);
+			if(m_jackMidiBridge)
+				m_jackMidiBridge->enqueueOutput(event);
 
 			juce::MidiMessage message;
 			if(!event.sysex.empty() && event.sysex.size() >= 2)

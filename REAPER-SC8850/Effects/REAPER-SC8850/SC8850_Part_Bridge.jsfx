@@ -1,0 +1,115 @@
+desc:SC8850 Part Bridge (SysEx TX/RX)
+options:gmem=88emu_part_bridge
+
+// gmem[0] TX sequence; [1] TX acknowledgement
+// gmem[2] RX sequence; [3] RX length
+// gmem[6] tone valid; [7] variation; [8] instrument; [9] tone linear
+// gmem[10] command; [11] argument; [12] has-argument
+// gmem[100..] most recently received selected-part reply
+
+@init
+  last_seq = gmem[0];
+  syx = 1000;
+  rx = 2000;
+  idle_probe = 3000;
+  idle_probe[0] = $xF0;
+  idle_probe[1] = $x7D;
+  idle_probe[2] = $x54;
+  idle_probe[3] = $x75;
+  idle_probe[4] = $x53;
+  idle_probe[5] = $x60;
+  idle_probe[6] = $x05; // probe selected part and request its current tone
+  idle_probe[7] = $xF7;
+  samples_since_probe = 0;
+  probe_period = max(1, srate * 0.08);
+  selected_linear = -1;
+  selected_part0 = -1;
+  gmem[6] = 0;
+
+@block
+  seq = gmem[0];
+  seq != last_seq ? (
+    cmd = gmem[10];
+    arg = gmem[11];
+    has_arg = gmem[12];
+
+    syx[0] = $xF0;
+    syx[1] = $x7D;
+    syx[2] = $x54;
+    syx[3] = $x75;
+    syx[4] = $x53;
+    syx[5] = $x60;
+    syx[6] = cmd;
+    len = 7;
+    has_arg ? (
+      syx[7] = arg;
+      len = 8;
+    );
+    syx[len] = $xF7;
+    len += 1;
+
+    sent = midisend_buf(0, syx, len);
+    sent > 0 ? (
+      last_seq = seq;
+      gmem[1] = seq;
+      samples_since_probe = 0;
+    );
+  );
+
+  // Keep selected-part and tone caches warm so navigator shortcuts can exit immediately.
+  samples_since_probe += samplesblock;
+  samples_since_probe >= probe_period ? (
+    midisend_buf(0, idle_probe, 8);
+    samples_since_probe = 0;
+  );
+
+  while ((rx_len = midirecv_buf(0, rx, 256)) > 0) (
+    tus = rx_len == 11 &&
+      rx[0] == $xF0 &&
+      rx[1] == $x7D &&
+      rx[2] == $x54 &&
+      rx[3] == $x75 &&
+      rx[4] == $x53 &&
+      rx[5] == $x60 &&
+      (rx[6] == $x01 || rx[6] == $x05) &&
+      rx[10] == $xF7;
+
+    tus ? (
+      gmem[3] = rx_len;
+      i = 0;
+      loop(rx_len,
+        gmem[100 + i] = rx[i];
+        i += 1;
+      );
+      gmem[2] += 1;
+      rx[7] != selected_linear ? (
+        selected_linear = rx[7];
+        selected_part0 = rx[9] - 1;
+        gmem[6] = 0;
+      );
+    );
+
+    // GS DT1 Tone Number is 12 bytes: F0 41 10 42 12 40 1x 00 bank program sum F7
+    tone = rx_len == 12 &&
+      rx[0] == $xF0 &&
+      rx[1] == $x41 &&
+      rx[2] == $x10 &&
+      rx[3] == $x42 &&
+      rx[4] == $x12 &&
+      rx[5] == $x40 &&
+      rx[7] == $x00 &&
+      rx[11] == $xF7;
+
+    tone ? (
+      block = rx[6] & $x0F;
+      block == 0 ? part0 = 9 : (
+        block <= 9 ? part0 = block - 1 : part0 = block;
+      );
+      part0 == selected_part0 ? (
+        gmem[7] = rx[8];
+        gmem[8] = rx[9] + 1;
+        gmem[9] = selected_linear;
+        gmem[6] = 1;
+      );
+    );
+  );

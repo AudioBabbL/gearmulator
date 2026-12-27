@@ -62,8 +62,10 @@ struct emu88_data
 	void renderDevice(const synthLib::TAudioOutputs& _outputs, const size_t _frames)
 	{
 		const synthLib::TAudioInputs inputs{};
-		device->process(inputs, _outputs, _frames, midiIn, midiOut);
+		std::vector<synthLib::SMidiEvent> produced;
+		device->process(inputs, _outputs, _frames, midiIn, produced);
 		midiIn.clear();
+		midiOut.insert(midiOut.end(), produced.begin(), produced.end());
 	}
 
 	void updateResampler()
@@ -326,6 +328,7 @@ void emu88_close_synth(const emu88_context _context)
 	_context->resampler.reset();
 	_context->device.reset();
 	_context->midiIn.clear();
+	_context->midiOut.clear();
 	for(auto& parser : _context->parsers)
 		parser = synthLib::MidiBufferParser{synthLib::MidiEventSource::Host};
 }
@@ -389,6 +392,23 @@ emu88_return_code emu88_parse_stream(const emu88_context _context, const uint8_t
 emu88_return_code emu88_parse_stream_on_port(const emu88_context _context, const unsigned _port, const uint8_t* _stream, const uint32_t _length)
 {
 	return play(_context, _port, _stream, _length);
+}
+
+size_t emu88_take_sysex_out(const emu88_context _context, uint8_t* _buffer, const size_t _bufferSize)
+{
+	if(!_context)
+		return 0;
+	while(!_context->midiOut.empty() && _context->midiOut.front().sysex.empty())
+		_context->midiOut.erase(_context->midiOut.begin());
+	if(_context->midiOut.empty())
+		return 0;
+	const auto& sysex = _context->midiOut.front().sysex;
+	if(!_buffer || _bufferSize < sysex.size())
+		return sysex.size();
+	std::memcpy(_buffer, sysex.data(), sysex.size());
+	const auto length = sysex.size();
+	_context->midiOut.erase(_context->midiOut.begin());
+	return length;
 }
 
 emu88_return_code emu88_play_device_reset(const emu88_context _context)
@@ -478,6 +498,22 @@ int emu88_is_display_on(const emu88_context _context, const unsigned _screen)
 	if(!_context || !_context->device || _screen >= 2)
 		return 0;
 	return _context->device->displaySnapshot().screens[_screen].displayOn ? 1 : 0;
+}
+
+int emu88_get_sc8850_selected_part(const emu88_context _context)
+{
+	if(!_context || !_context->device)
+		return -1;
+	return _context->device->selectedPart();
+}
+
+emu88_return_code emu88_select_sc8850_part(const emu88_context _context, const int _linear)
+{
+	if(!_context)
+		return EMU88_RC_INVALID_ARGUMENT;
+	if(!_context->device)
+		return EMU88_RC_NOT_OPENED;
+	return _context->device->selectPart(_linear) ? EMU88_RC_OK : EMU88_RC_INVALID_ARGUMENT;
 }
 
 // ---- audio

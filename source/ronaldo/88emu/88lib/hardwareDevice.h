@@ -7,6 +7,7 @@
 #include "synthLib/device.h"
 #include "synthLib/midiBufferParser.h"
 #include "synthLib/midiRateLimiter.h"
+#include "synthLib/midiTypes.h"
 
 #include <array>
 #include <cstdint>
@@ -112,6 +113,9 @@ namespace emu88Lib
 		// by a 32nd of its travel.
 		void turnPanelEncoder(int32_t _detents);
 		DisplaySnapshot displaySnapshot() const;
+		// SC-8850 front-panel part, linear 0-63, or -1 when this is not an SC-8850 or the byte is not valid yet.
+		int selectedPart() const;
+		bool selectPart(int _linear);
 		// The MV-30's part settings and timbre names, see Mv30Parts; invalid on any other board. The revision moves
 		// when they change.
 		Mv30Parts mv30Parts(uint64_t& _revision) const;
@@ -132,7 +136,7 @@ namespace emu88Lib
 		void processAudio(const synthLib::TAudioInputs&, const synthLib::TAudioOutputs& _outputs,
 		                  size_t _samples) override;
 		bool sendMidi(const synthLib::SMidiEvent& _event,
-		              std::vector<synthLib::SMidiEvent>&) override;
+		              std::vector<synthLib::SMidiEvent>& _midiOut) override;
 
 	private:
 		enum class PanelCommandType : uint8_t { Buttons, Encoder, Mv30Panel };
@@ -151,13 +155,24 @@ namespace emu88Lib
 		void renderBoardFrame();
 		void writeOutputSample(const synthLib::TAudioOutputs& _outputs, size_t _index);
 		void sendMidiToBoard(const synthLib::SMidiEvent& _event);
+		bool handlePartControlSysex(const synthLib::SMidiEvent& _event, std::vector<synthLib::SMidiEvent>& _midiOut);
+		void replySelectedPart(std::vector<synthLib::SMidiEvent>& _midiOut, uint8_t _command, const synthLib::SMidiEvent& _request);
 		void readMidiOutFromBoard(std::vector<synthLib::SMidiEvent>& _midiOut);
+		void rememberOutgoingGsDt1(const synthLib::SMidiEvent& _event);
+		bool isLoopedGsDt1(const synthLib::SMidiEvent& _event) const;
 		void collectPanelCommands();
 		void applyDuePanelCommand();
 		void publishDisplaySnapshot();
 		void handleTransportDiscontinuity(uint32_t generation);
 		void silenceActiveChannels();
 		void trackMidiActivity(const synthLib::SMidiEvent& event);
+		// Firmware redraws PART-A..D only on an F-key bank change, so a cross-bank select
+		// pulses that key first and writes the exact part afterwards.
+		void startPartBankSwitch(int _bank);
+		void cancelPartBankSwitch();
+		void servicePartBankSwitch();
+		uint32_t partBankSwitchButtonMask() const;
+		void setSc8850Buttons(uint32_t _buttons);
 
 		DeviceModel m_model = DeviceModel::Sc88Pro;
 		std::unique_ptr<Sc88> m_sc88;
@@ -183,6 +198,7 @@ namespace emu88Lib
 		std::vector<synthLib::SMidiEvent> m_sc88MidiOut;
 		std::vector<synthLib::SMidiEvent> m_midiIn;
 		std::vector<synthLib::SMidiEvent> m_midiOut;
+		std::deque<synthLib::SysexBuffer> m_recentGsDt1;
 
 		mutable std::mutex m_panelMutex;
 		std::deque<PanelCommand> m_pendingPanelCommands;
@@ -192,6 +208,12 @@ namespace emu88Lib
 		uint32_t m_transportGeneration = 0;
 		uint64_t m_activeChannels = 0;
 		uint64_t m_heldChannels = 0;
+		enum class PartBankSwitchPhase : uint8_t { Idle, Hold, Release, Write };
+		int m_pendingPart = -1;
+		int m_partBankSwitchBank = -1;
+		PartBankSwitchPhase m_partBankSwitchPhase = PartBankSwitchPhase::Idle;
+		uint64_t m_partBankSwitchUntil = 0;
+		uint32_t m_hostPanelButtons = 0;
 
 		mutable std::mutex m_displayMutex;
 		DisplaySnapshot m_display;

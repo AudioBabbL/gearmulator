@@ -12,10 +12,21 @@ target_include_directories(jucePlayerLib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
 set_property(TARGET jucePlayerLib PROPERTY FOLDER "Gearmulator")
 
 if(TARGET portmidi)
-	add_library(juceMidiPorts STATIC portMidiBridge.cpp portMidiBridge.h)
+	add_library(juceMidiPorts STATIC portMidiBridge.cpp portMidiBridge.h
+		jackMidiBridge.cpp jackMidiBridge.h)
 	target_link_libraries(juceMidiPorts PUBLIC synthLib juce_plugin_modules PRIVATE portmidi)
 	target_compile_definitions(juceMidiPorts PUBLIC JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1)
 	target_include_directories(juceMidiPorts PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
+	# juce.cmake finds JACK after this directory is added, so look for the headers here.
+	# JACK MIDI stays Linux-only; Windows keeps its current MIDI path.
+	if(UNIX AND NOT APPLE)
+		find_path(GEARMULATOR_JACK_INCLUDE_DIR jack/jack.h HINTS ${JACK_INCLUDE_DIR})
+		if(GEARMULATOR_JACK_INCLUDE_DIR)
+			target_include_directories(juceMidiPorts PRIVATE ${GEARMULATOR_JACK_INCLUDE_DIR})
+			target_compile_definitions(juceMidiPorts PUBLIC JUCE_PLAYER_JACK_MIDI=1)
+			target_link_libraries(juceMidiPorts PRIVATE ${CMAKE_DL_LIBS})
+		endif()
+	endif()
 	set_property(TARGET juceMidiPorts PROPERTY FOLDER "Gearmulator")
 endif()
 

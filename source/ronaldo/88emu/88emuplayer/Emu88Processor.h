@@ -5,6 +5,7 @@
 #include "jucePlayerLib/midiPlayer.h"
 #include "jucePlayerLib/audioRouting.h"
 #include "jucePlayerLib/midiInputRouting.h"
+#include "jucePlayerLib/jackMidiBridge.h"
 #include "jucePlayerLib/portMidiBridge.h"
 
 #include "88lib/hardwareDevice.h"
@@ -89,6 +90,7 @@ namespace emu88Player
 		void setAnalogOutputMode(emu88Lib::AnalogOutputMode _mode);
 		bool portMidiEnabled() const { return m_portMidiEnabled.load(std::memory_order_acquire); }
 		void setPortMidiEnabled(bool _enabled);
+		jucePlayer::JackMidiBridge* jackMidi() const { return m_jackMidiBridge.get(); }
 		emu88Lib::DeviceModel deviceModel() const { return m_deviceModel; }
 		bool setDeviceModel(emu88Lib::DeviceModel _model);
 		bool restartDevice();
@@ -226,6 +228,7 @@ namespace emu88Player
 		std::unique_ptr<emu88Lib::HardwareDevice> m_device;
 		std::unique_ptr<synthLib::Plugin> m_engine;
 		std::unique_ptr<jucePlayer::PortMidiBridge> m_portMidiBridge;
+		std::unique_ptr<jucePlayer::JackMidiBridge> m_jackMidiBridge;
 		jucePlayer::MidiPlayer m_midiPlayer;
 		// The cards in every board with the slot this session loads, see cardPath().
 		std::vector<uint8_t> m_pcmCard;

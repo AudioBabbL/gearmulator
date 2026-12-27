@@ -120,6 +120,13 @@ namespace emu88Lib
 		void setButton(uint32_t _switchIndex, bool _pressed);
 		void setButtons(uint32_t _bitmap);
 		void turnEncoder(int8_t _delta);
+		// Work RAM is the SH-2 DRAM window. The selected front-panel part of this program ROM
+		// is the byte at 0x01060349, linear 0-63 (A01=0 … D16=63).
+		static constexpr uint32_t FrontPanelPartAddress = 0x01060349;
+		uint8_t workRamRead8(uint32_t _address) const;
+		void workRamWrite8(uint32_t _address, uint8_t _value);
+		int selectedFrontPanelPart() const;
+		bool setSelectedFrontPanelPart(uint8_t _linear);
 		// Front-panel LEDs, active high, in Sc8850Led bit order. The panel ASIC
 		// has no LED matrix: the firmware drives the six switch LEDs through
 		// the gate array's otherwise unused LCD port, active low - EDIT, DRUM

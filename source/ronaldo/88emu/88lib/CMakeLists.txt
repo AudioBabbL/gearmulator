@@ -32,6 +32,7 @@ set(SOURCES
 	boards/nu20b.cpp boards/nu20b.h
 	boards/proe.cpp boards/proe.h
 	hardwareDevice.cpp hardwareDevice.h
+	sc8850PartControl.h
 	rom/rom.cpp rom/rom.h
 	rom/romloader.cpp rom/romloader.h
 	rom/romInventory.cpp rom/romScanner.cpp
@@ -203,6 +204,13 @@ if(BUILD_TESTING)
 	set_property(TARGET mt32Presets_test PROPERTY FOLDER "Ronaldo/tests")
 	add_test(NAME mt32Presets COMMAND mt32Presets_test)
 	set_tests_properties(mt32Presets PROPERTIES TIMEOUT 20)
+
+	# Needs the SC-8850 ROMs: a folder as argument or in EMU88_SC8850_TEST_ROM_DIR, else skipped
+	add_executable(sc8850PartControl_test tests/sc8850PartControl_test.cpp)
+	target_link_libraries(sc8850PartControl_test PRIVATE 88lib)
+	set_property(TARGET sc8850PartControl_test PROPERTY FOLDER "Ronaldo/tests")
+	add_test(NAME sc8850PartControl COMMAND sc8850PartControl_test)
+	set_tests_properties(sc8850PartControl PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180)
 
 	add_executable(sc8850_submcu_test tests/sc8850_submcu_test.cpp)
 	target_link_libraries(sc8850_submcu_test PRIVATE 88lib)
