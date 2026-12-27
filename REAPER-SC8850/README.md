@@ -1,0 +1,154 @@
+# SC-8850 Part Bridge and Navigator for REAPER
+
+This package connects 88emuPlayer, REAPER, and the SC-8850 front-panel part selection. Follow the steps below in order.
+
+88emuPlayer can load other Sound Canvas and related ROMs. This set of scripts is designed for the SC-8850 only. The navigator map, four MIDI banks A/B/C/D, selected-part readout, and front-panel sync all assume an SC-8850.
+
+## 1. Put the SC-8850 ROMs in place
+
+88emuPlayer looks for ROMs in its data folder and every subfolder:
+
+- Windows: `Documents\The Usual Suspects\88emuPlayer`
+- macOS: `~/Documents/The Usual Suspects/88emuPlayer`
+- Linux: `~/.local/share/The Usual Suspects/88emuPlayer`
+
+A subfolder such as `roms/sc8850` is fine. The files are identified by content, so the names can vary. A complete SC-8850 set needs:
+
+- CPU / internal ROM
+- program ROM
+- data ROM
+- wave ROM (one 32 MiB image, or two 16 MiB images)
+
+Start 88emuPlayer and choose SC-8850. If a file is missing, the device selector lists the required sizes. Other device ROMs can sit in the same folder; they are ignored while SC-8850 is selected.
+
+## 2. Create the virtual MIDI ports
+
+**Windows:** use loopMIDI or another virtual MIDI driver. Create five ports:
+
+| Port | Role |
+| --- | --- |
+| `sc8850-A` | 88emu MIDI input for part group A |
+| `sc8850-B` | 88emu MIDI input for part group B |
+| `sc8850-C` | 88emu MIDI input for part group C |
+| `sc8850-D` | 88emu MIDI input for part group D |
+| `sc8850-output` | 88emu MIDI output, the reply channel |
+
+**Linux:** for independent A/B/C/D MIDI ports, use JACK virtual MIDI ports. ALSA in REAPER only supports one virtual MIDI port.
+
+Any names work, as long as you pick the same names later.
+
+## 3. Point 88emu at those ports
+
+In 88emuPlayer, open **Settings → MIDI**.
+
+Windows:
+
+![Windows 88emuPlayer MIDI settings](Example-88emu-MIDI-io.png)
+
+Linux:
+
+![Linux 88emuPlayer MIDI settings](Example-88emu-MIDI_Linux.png)
+
+The SC-8850 has four MIDI inputs and one MIDI output. Leave the device on SC-8850 and wait until it has finished booting.
+
+## 4. Enable the ports in REAPER
+
+Open **Options → Preferences → Audio → MIDI Devices**.
+
+Enable the four bank ports as MIDI outputs, and the reply port as a MIDI input. Also enable the MIDI input you will play from, for example a USB keyboard or Virtual MIDI Keyboard.
+
+The four bank ports only need to be REAPER outputs. 88emu hears them as its MIDI inputs. The reply port only needs to be a REAPER input.
+
+If a port was created after REAPER started, enable it in this list. A full REAPER restart is not required.
+
+## 5. Install the scripts and JSFX
+
+This folder is laid out so two subfolders can be copied into a REAPER resource directory:
+
+- `Scripts/REAPER-SC8850` — Lua actions and the `lib` folder they use
+- `Effects/REAPER-SC8850` — `SC8850_Part_Bridge.jsfx`
+
+In REAPER, choose **Options → Show REAPER resource path in explorer/finder**.
+
+1. Copy this package's `Scripts` folder into the resource directory.
+2. Copy this package's `Effects` folder into the same resource directory.
+3. If REAPER was already open, refresh the FX list, or restart REAPER.
+
+Keep the README files here. Do not copy them into Scripts or Effects.
+
+In REAPER, open the Actions window, choose **New action → Load ReaScript**, and load these files from `Scripts/REAPER-SC8850/`:
+
+- `SC8850_Part_Bridge.lua`
+- `SC8850_Part_Bridge_ShowUI.lua`
+- `SC8850_Part_Bridge_CreateControlTrack.lua`
+- `SC8850_Part_Bridge_CreateRecordTracks.lua`
+- `SC8850_Select_Bank_A.lua`
+- `SC8850_Select_Bank_B.lua`
+- `SC8850_Select_Bank_C.lua`
+- `SC8850_Select_Bank_D.lua`
+- `SC8850_Next_Instrument.lua`
+- `SC8850_Previous_Instrument.lua`
+- `SC8850_Next_Variation.lua`
+- `SC8850_Previous_Variation.lua`
+
+Do not load the files in `lib/`. The navigator actions call those.
+
+## 6. Start the Part Bridge and assign the ports
+
+Run `SC8850_Part_Bridge.lua`. The UI opens. The action is a toggle: run it again to stop the bridge. Closing the window only hides the UI; use `SC8850_Part_Bridge_ShowUI.lua` to bring it back.
+
+In the Part Bridge UI:
+
+1. Click the blue reply-input line and choose the 88emu output / reply port.
+2. Click **A**, then click the green bank-output line and choose the bank A port.
+3. Repeat for B, C, and D.
+4. Click the orange play/record line and choose the keyboard or Virtual MIDI Keyboard input.
+
+## 7. Create the control track
+
+With the bridge running, click **Create JSFX control track**, or run `SC8850_Part_Bridge_CreateControlTrack.lua`.
+
+This finds or creates a track named `88emu Part Bridge`, adds the JSFX, listens on the reply input, and sends on the current bank output.
+
+The control track is for communication with 88emu. If REAPER records anything onto it, that material is only probe and reply data. You can ignore it or delete those items.
+
+## 8. Create the MIDI recording tracks
+
+Choose the playing input first, then click **Create 88emu MIDI recording tracks**, or run `SC8850_Part_Bridge_CreateRecordTracks.lua`.
+
+This finds or creates four tracks, one per bank. Only the selected bank's recording track is armed and monitored.
+
+Below the create button, choose Default or one of the MIDI record modes: overdub, replace, touch-replace, or latch-replace.
+
+Play on the recording tracks. Notes played back from those tracks still sound. They do not move the 88emu display.
+
+## 9. Assign shortcuts if needed
+
+In the Actions window, select an action, click **Add** next to Shortcuts, and press the key you want.
+
+Example numpad layout, Num Lock on:
+
+![Example REAPER numpad assignments](Example-Reaper-NumPad-assign.png)
+
+| Key | Action |
+| --- | --- |
+| Num 2 | Next instrument |
+| Num 8 | Previous instrument |
+| Num 6 | Next variation |
+| Num 4 | Previous variation |
+| Num 7 | Bank A |
+| Num 9 | Bank B |
+| Num 1 | Bank C |
+| Num 3 | Bank D |
+
+Keep the Part Bridge running while you use the navigator or bank shortcuts.
+
+## Files
+
+- `README.md` / `README.txt` — this setup guide
+- `Example-88emu-MIDI-io.png` — Windows MIDI settings
+- `Example-88emu-MIDI_Linux.png` — Linux MIDI settings
+- `Example-Reaper-NumPad-assign.png` — example shortcuts
+- `Scripts/REAPER-SC8850/` — user actions
+- `Scripts/REAPER-SC8850/lib/` — navigator engine and instrument data
+- `Effects/REAPER-SC8850/` — `SC8850_Part_Bridge.jsfx`

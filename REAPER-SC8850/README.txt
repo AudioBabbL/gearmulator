@@ -49,13 +49,14 @@ above are only the names used in this setup.
 
 3. POINT 88EMU AT THOSE PORTS
 -----------------------------
-In 88emuPlayer, open Settings > Audio/MIDI (or the MIDI settings page):
+In 88emuPlayer, open Settings > MIDI.
 
-  MIDI input sc8850-A  -> part group A
-  MIDI input sc8850-B  -> part group B
-  MIDI input sc8850-C  -> part group C
-  MIDI input sc8850-D  -> part group D
-  MIDI output          -> sc8850-output
+Windows example: assign sc8850-A/B/C/D to part groups A/B/C/D and set
+Output to sc8850-output. See Example-88emu-MIDI-io.png
+
+Linux example: assign the four REAPER or JACK outputs to banks A-D, set
+Output to the REAPER MIDI input, and leave Enable Virtual Port on if
+needed. See Example-88emu-MIDI_Linux.png
 
 The SC-8850 has four MIDI inputs and one MIDI output. Leave the device
 on SC-8850 and wait until it has finished booting.
@@ -188,7 +189,8 @@ select commands and live MIDI input seen by the bridge.
 In the Actions window, select an action, click Add next to Shortcuts,
 and press the key you want.
 
-Suggested layout, Num Lock on:
+Example numpad layout, Num Lock on.
+See Example-Reaper-NumPad-assign.png
 
   Num 2    SC8850_Next_Instrument.lua
   Num 8    SC8850_Previous_Instrument.lua
@@ -210,7 +212,10 @@ shortcuts.
 
 FILES
 -----
-README.txt                         this setup guide
+README.txt / README.md             this setup guide
+Example-88emu-MIDI-io.png          Windows MIDI settings
+Example-88emu-MIDI_Linux.png       Linux MIDI settings
+Example-Reaper-NumPad-assign.png   example shortcuts
 
 Scripts\REAPER-SC8850\             user actions, copy into the REAPER
                                    Scripts folder

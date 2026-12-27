@@ -38,6 +38,10 @@ namespace jucePlayer
 
 #if !JUCE_PLAYER_JACK_MIDI
 
+    class JackMidiBridge::Impl
+    {
+    };
+
     juce::Array<juce::MidiDeviceInfo> JackMidiBridge::getInputDevices(const juce::String&) { return {}; }
     juce::Array<juce::MidiDeviceInfo> JackMidiBridge::getOutputDevices(const juce::String&) { return {}; }
 
