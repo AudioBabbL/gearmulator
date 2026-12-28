@@ -241,6 +241,10 @@ EMU88_EXPORT int emu88_is_display_on(emu88_context context, unsigned screen);
 /* SC-8850 front-panel part, linear 0-63 (A01=0 … D16=63), or -1 on any other board. */
 EMU88_EXPORT int emu88_get_sc8850_selected_part(emu88_context context);
 EMU88_EXPORT emu88_return_code emu88_select_sc8850_part(emu88_context context, int linear);
+/* Pulse SC-8850 F1-F4 (f = 1-4). The firmware sees a real panel press on the current page. */
+EMU88_EXPORT emu88_return_code emu88_pulse_sc8850_f_button(emu88_context context, int f);
+/* Pulse an SC-8850 panel switch. button is the Sc8850Button index (Edit=0 … PreviewPush=20). */
+EMU88_EXPORT emu88_return_code emu88_pulse_sc8850_button(emu88_context context, int button);
 
 /* == Audio ==
  * `length` counts stereo frames; `stream` takes 2 * length interleaved samples. Rendering a

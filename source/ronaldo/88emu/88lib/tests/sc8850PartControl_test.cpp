@@ -271,5 +271,61 @@ int main(int _argc, char** _argv)
 	process(device, {}, out, 3200);
 	CHECK_EQ(highlightedBank(device), 3);
 
+	// F pulses are real panel presses. On the play page they change the bank tab.
+	process(device, {sysexEvent(sc8850Part::setSelected(0))}, out, 1024);
+	process(device, {}, out, 3200);
+	CHECK_EQ(device.selectedPart() / 16, 0);
+	CHECK_EQ(highlightedBank(device), 0);
+
+	process(device, {sysexEvent(sc8850Part::pulseFButton(2))}, out, 1024);
+	CHECK(!findOurs(out, sc8850Part::Command::PulseFButton));
+	process(device, {}, out, 3200);
+	CHECK_EQ(device.selectedPart() / 16, 1);
+	CHECK_EQ(highlightedBank(device), 1);
+
+	process(device, {sysexEvent(sc8850Part::pulseFButton(4))}, out, 1024);
+	process(device, {}, out, 3200);
+	CHECK_EQ(device.selectedPart() / 16, 3);
+	CHECK_EQ(highlightedBank(device), 3);
+
+	CHECK(!device.pulseFButton(0));
+	CHECK(!device.pulseFButton(5));
+
+	const auto ledBit = [](const HardwareDevice& _device, const Sc8850::Led _led)
+	{
+		return (_device.displaySnapshot().leds & (1u << static_cast<uint8_t>(_led))) != 0;
+	};
+
+	CHECK(!ledBit(device, Sc8850::Led::Edit));
+	process(device, {sysexEvent(sc8850Part::pulsePanelButton(static_cast<uint8_t>(Sc8850Button::Edit)))}, out, 1024);
+	CHECK(!findOurs(out, sc8850Part::Command::PulsePanelButton));
+	process(device, {}, out, 3200);
+	CHECK(ledBit(device, Sc8850::Led::Edit));
+
+	CHECK(device.pulsePanelButton(static_cast<int>(Sc8850Button::Edit)));
+	process(device, {}, out, 3200);
+	CHECK(!ledBit(device, Sc8850::Led::Edit));
+
+	process(device, {sysexEvent(sc8850Part::pulsePanelButton(static_cast<uint8_t>(Sc8850Button::Effects)))}, out, 1024);
+	process(device, {}, out, 3200);
+	CHECK(ledBit(device, Sc8850::Led::Effects));
+	CHECK(device.pulsePanelButton(static_cast<int>(Sc8850Button::Effects)));
+	process(device, {}, out, 3200);
+	CHECK(!ledBit(device, Sc8850::Led::Effects));
+
+	CHECK(device.pulsePanelButton(static_cast<int>(Sc8850Button::Variation)));
+	CHECK(device.pulsePanelButton(static_cast<int>(Sc8850Button::Instrument)));
+	CHECK(device.pulsePanelButton(static_cast<int>(Sc8850Button::Dec)));
+	CHECK(device.pulsePanelButton(static_cast<int>(Sc8850Button::Inc)));
+	process(device, {}, out, 3200);
+
+	CHECK(!device.pulsePanelButton(-1));
+	CHECK(!device.pulsePanelButton(static_cast<int>(Sc8850Button::Count)));
+
+	process(device, {sysexEvent(sc8850Part::turnEncoder(1))}, out, 1024);
+	CHECK(!findOurs(out, sc8850Part::Command::TurnEncoder));
+	process(device, {sysexEvent(sc8850Part::turnEncoder(-1))}, out, 1024);
+	CHECK(!findOurs(out, sc8850Part::Command::TurnEncoder));
+
 	return test::finish("sc8850PartControl");
 }

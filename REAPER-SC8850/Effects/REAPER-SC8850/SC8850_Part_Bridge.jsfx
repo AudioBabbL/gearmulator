@@ -5,6 +5,9 @@ options:gmem=88emu_part_bridge
 // gmem[2] RX sequence; [3] RX length
 // gmem[6] tone valid; [7] variation; [8] instrument; [9] tone linear
 // gmem[10] command; [11] argument; [12] has-argument
+// command 0x12 pulses SC-8850 F1-F4; argument is the F number 1-4
+// command 0x13 pulses an SC-8850 panel switch; argument is the Sc8850Button index
+// command 0x14 turns the VALUE wheel; argument is detents+64, 1..127 = -63..+63
 // gmem[100..] most recently received selected-part reply
 
 @init

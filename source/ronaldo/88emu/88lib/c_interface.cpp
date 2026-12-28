@@ -516,6 +516,24 @@ emu88_return_code emu88_select_sc8850_part(const emu88_context _context, const i
 	return _context->device->selectPart(_linear) ? EMU88_RC_OK : EMU88_RC_INVALID_ARGUMENT;
 }
 
+emu88_return_code emu88_pulse_sc8850_f_button(const emu88_context _context, const int _f)
+{
+	if(!_context)
+		return EMU88_RC_INVALID_ARGUMENT;
+	if(!_context->device)
+		return EMU88_RC_NOT_OPENED;
+	return _context->device->pulseFButton(_f) ? EMU88_RC_OK : EMU88_RC_INVALID_ARGUMENT;
+}
+
+emu88_return_code emu88_pulse_sc8850_button(const emu88_context _context, const int _button)
+{
+	if(!_context)
+		return EMU88_RC_INVALID_ARGUMENT;
+	if(!_context->device)
+		return EMU88_RC_NOT_OPENED;
+	return _context->device->pulsePanelButton(_button) ? EMU88_RC_OK : EMU88_RC_INVALID_ARGUMENT;
+}
+
 // ---- audio
 
 void emu88_render_float(const emu88_context _context, float* _stream, const uint32_t _length)

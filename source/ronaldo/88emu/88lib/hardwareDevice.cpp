@@ -444,6 +444,21 @@ namespace emu88Lib
 		return true;
 	}
 
+	bool HardwareDevice::pulseFButton(const int _f)
+	{
+		if(_f < 1 || _f > 4)
+			return false;
+		return pulsePanelButton(static_cast<int>(Sc8850Button::F1) + _f - 1);
+	}
+
+	bool HardwareDevice::pulsePanelButton(const int _button)
+	{
+		if(!m_sc8850 || _button < 0 || _button >= static_cast<int>(Sc8850Button::Count))
+			return false;
+		startPanelButtonPulse(_button);
+		return true;
+	}
+
 	uint32_t HardwareDevice::partBankSwitchButtonMask() const
 	{
 		if(m_partBankSwitchPhase != PartBankSwitchPhase::Hold || m_partBankSwitchBank < 0 || m_partBankSwitchBank > 3)
@@ -451,12 +466,32 @@ namespace emu88Lib
 		return sc8850ButtonBit(static_cast<Sc8850Button>(static_cast<uint8_t>(Sc8850Button::F1) + m_partBankSwitchBank));
 	}
 
+	uint32_t HardwareDevice::panelButtonPulseMask() const
+	{
+		if(m_panelButtonPulsePhase != PanelButtonPulsePhase::Hold ||
+		   m_panelButtonPulse < 0 || m_panelButtonPulse >= static_cast<int>(Sc8850Button::Count))
+			return 0;
+		return sc8850ButtonBit(static_cast<Sc8850Button>(m_panelButtonPulse));
+	}
+
+	uint32_t HardwareDevice::remotePanelButtonMask() const
+	{
+		return partBankSwitchButtonMask() | panelButtonPulseMask();
+	}
+
+	void HardwareDevice::applySc8850Buttons()
+	{
+		if(!m_sc8850)
+			return;
+		m_sc8850->setButtons(m_hostPanelButtons | remotePanelButtonMask());
+	}
+
 	void HardwareDevice::setSc8850Buttons(uint32_t _buttons)
 	{
 		if(!m_sc8850)
 			return;
 		m_hostPanelButtons = _buttons;
-		m_sc8850->setButtons(_buttons | partBankSwitchButtonMask());
+		applySc8850Buttons();
 	}
 
 	void HardwareDevice::startPartBankSwitch(const int _bank)
@@ -465,17 +500,17 @@ namespace emu88Lib
 		m_partBankSwitchBank = _bank;
 		m_partBankSwitchPhase = PartBankSwitchPhase::Hold;
 		m_partBankSwitchUntil = m_renderedSamples + g_minimumPanelEdgeSamples;
-		if(m_sc8850)
-			m_sc8850->setButtons(m_hostPanelButtons | partBankSwitchButtonMask());
+		applySc8850Buttons();
 	}
 
 	void HardwareDevice::cancelPartBankSwitch()
 	{
-		if(m_sc8850 && m_partBankSwitchPhase == PartBankSwitchPhase::Hold)
-			m_sc8850->setButtons(m_hostPanelButtons);
+		const auto wasHold = m_partBankSwitchPhase == PartBankSwitchPhase::Hold;
 		m_partBankSwitchPhase = PartBankSwitchPhase::Idle;
 		m_partBankSwitchBank = -1;
 		m_partBankSwitchUntil = 0;
+		if(wasHold)
+			applySc8850Buttons();
 	}
 
 	void HardwareDevice::servicePartBankSwitch()
@@ -492,9 +527,9 @@ namespace emu88Lib
 				return;
 			if(firmwareBank == m_partBankSwitchBank || m_renderedSamples >= m_partBankSwitchUntil + 512)
 			{
-				m_sc8850->setButtons(m_hostPanelButtons);
 				m_partBankSwitchPhase = PartBankSwitchPhase::Release;
 				m_partBankSwitchUntil = m_renderedSamples + g_minimumPanelEdgeSamples;
+				applySc8850Buttons();
 			}
 			return;
 		case PartBankSwitchPhase::Release:
@@ -510,6 +545,52 @@ namespace emu88Lib
 			m_partBankSwitchUntil = 0;
 			return;
 		case PartBankSwitchPhase::Idle:
+			return;
+		}
+	}
+
+	void HardwareDevice::startPanelButtonPulse(const int _button)
+	{
+		cancelPanelButtonPulse();
+		m_panelButtonPulse = _button;
+		m_panelButtonPulsePhase = PanelButtonPulsePhase::Hold;
+		// Hold long enough for firmware to see the press, matching the bank-switch timeout.
+		m_panelButtonPulseUntil = m_renderedSamples + g_minimumPanelEdgeSamples + 512;
+		applySc8850Buttons();
+	}
+
+	void HardwareDevice::cancelPanelButtonPulse()
+	{
+		const auto wasHold = m_panelButtonPulsePhase == PanelButtonPulsePhase::Hold;
+		m_panelButtonPulsePhase = PanelButtonPulsePhase::Idle;
+		m_panelButtonPulse = -1;
+		m_panelButtonPulseUntil = 0;
+		if(wasHold)
+			applySc8850Buttons();
+	}
+
+	void HardwareDevice::servicePanelButtonPulse()
+	{
+		if(!m_sc8850 || m_panelButtonPulsePhase == PanelButtonPulsePhase::Idle)
+			return;
+
+		switch(m_panelButtonPulsePhase)
+		{
+		case PanelButtonPulsePhase::Hold:
+			if(m_renderedSamples < m_panelButtonPulseUntil)
+				return;
+			m_panelButtonPulsePhase = PanelButtonPulsePhase::Release;
+			m_panelButtonPulseUntil = m_renderedSamples + g_minimumPanelEdgeSamples;
+			applySc8850Buttons();
+			return;
+		case PanelButtonPulsePhase::Release:
+			if(m_renderedSamples < m_panelButtonPulseUntil)
+				return;
+			m_panelButtonPulsePhase = PanelButtonPulsePhase::Idle;
+			m_panelButtonPulse = -1;
+			m_panelButtonPulseUntil = 0;
+			return;
+		case PanelButtonPulsePhase::Idle:
 			return;
 		}
 	}
@@ -661,6 +742,18 @@ namespace emu88Lib
 				const auto value = static_cast<uint8_t>(synthLib::fp::readNibbles(payload + 9, 2));
 				m_sc8850->workRamWrite8(address, value);
 			}
+			break;
+		case sc8850Part::Command::PulseFButton:
+			if(payloadSize == 2)
+				pulseFButton(payload[1]);
+			break;
+		case sc8850Part::Command::PulsePanelButton:
+			if(payloadSize == 2)
+				pulsePanelButton(payload[1]);
+			break;
+		case sc8850Part::Command::TurnEncoder:
+			if(payloadSize == 2)
+				turnPanelEncoder(static_cast<int>(payload[1]) - 64);
 			break;
 		default:
 			break;
@@ -1026,6 +1119,7 @@ namespace emu88Lib
 				}
 			}
 			servicePartBankSwitch();
+			servicePanelButtonPulse();
 			// With an analogue model each DAC frame is held for several output samples.
 			if(m_holdPhase == 0)
 			{

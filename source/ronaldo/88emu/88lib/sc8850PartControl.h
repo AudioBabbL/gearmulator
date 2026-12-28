@@ -24,7 +24,10 @@ namespace emu88Lib::sc8850Part
 		Next			= 0x04,
 		ProbePartState	= 0x05,	// optional linear; reply as ProbeSelected, then GS RQ1 on that group
 		PeekWorkRam		= 0x10,	// 8 address nibbles, count 1-16; reply: cmd, count, two nibbles per byte
-		PokeWorkRam		= 0x11	// 8 address nibbles, two value nibbles
+		PokeWorkRam		= 0x11,	// 8 address nibbles, two value nibbles
+		PulseFButton	= 0x12,	// F number 1-4; pulses that panel switch
+		PulsePanelButton = 0x13,	// Sc8850Button index; pulses that panel switch
+		TurnEncoder	= 0x14	// detents as value-64, -63..+63; VALUE wheel
 	};
 
 	inline synthLib::SysexBuffer begin(const Command _command)
@@ -66,6 +69,31 @@ namespace emu88Lib::sc8850Part
 	inline synthLib::SysexBuffer next()
 	{
 		auto s = begin(Command::Next);
+		finish(s);
+		return s;
+	}
+
+	inline synthLib::SysexBuffer pulseFButton(const uint8_t _f)
+	{
+		auto s = begin(Command::PulseFButton);
+		s.push_back(_f & 0x7f);
+		finish(s);
+		return s;
+	}
+
+	inline synthLib::SysexBuffer pulsePanelButton(const uint8_t _button)
+	{
+		auto s = begin(Command::PulsePanelButton);
+		s.push_back(_button & 0x7f);
+		finish(s);
+		return s;
+	}
+
+	inline synthLib::SysexBuffer turnEncoder(const int _detents)
+	{
+		auto s = begin(Command::TurnEncoder);
+		const auto clamped = _detents < -63 ? -63 : _detents > 63 ? 63 : _detents;
+		s.push_back(static_cast<uint8_t>(clamped + 64));
 		finish(s);
 		return s;
 	}

@@ -116,6 +116,10 @@ namespace emu88Lib
 		// SC-8850 front-panel part, linear 0-63, or -1 when this is not an SC-8850 or the byte is not valid yet.
 		int selectedPart() const;
 		bool selectPart(int _linear);
+		// Pulse SC-8850 F1-F4 (_f = 1-4). Firmware sees a real panel press on the current page.
+		bool pulseFButton(int _f);
+		// Pulse an SC-8850 panel switch by Sc8850Button index. Firmware sees a real press.
+		bool pulsePanelButton(int _button);
 		// The MV-30's part settings and timbre names, see Mv30Parts; invalid on any other board. The revision moves
 		// when they change.
 		Mv30Parts mv30Parts(uint64_t& _revision) const;
@@ -172,6 +176,12 @@ namespace emu88Lib
 		void cancelPartBankSwitch();
 		void servicePartBankSwitch();
 		uint32_t partBankSwitchButtonMask() const;
+		void startPanelButtonPulse(int _button);
+		void cancelPanelButtonPulse();
+		void servicePanelButtonPulse();
+		uint32_t panelButtonPulseMask() const;
+		uint32_t remotePanelButtonMask() const;
+		void applySc8850Buttons();
 		void setSc8850Buttons(uint32_t _buttons);
 
 		DeviceModel m_model = DeviceModel::Sc88Pro;
@@ -209,10 +219,14 @@ namespace emu88Lib
 		uint64_t m_activeChannels = 0;
 		uint64_t m_heldChannels = 0;
 		enum class PartBankSwitchPhase : uint8_t { Idle, Hold, Release, Write };
+		enum class PanelButtonPulsePhase : uint8_t { Idle, Hold, Release };
 		int m_pendingPart = -1;
 		int m_partBankSwitchBank = -1;
 		PartBankSwitchPhase m_partBankSwitchPhase = PartBankSwitchPhase::Idle;
 		uint64_t m_partBankSwitchUntil = 0;
+		int m_panelButtonPulse = -1;
+		PanelButtonPulsePhase m_panelButtonPulsePhase = PanelButtonPulsePhase::Idle;
+		uint64_t m_panelButtonPulseUntil = 0;
 		uint32_t m_hostPanelButtons = 0;
 
 		mutable std::mutex m_displayMutex;

@@ -105,22 +105,8 @@ In REAPER, choose Options > Show REAPER resource path in explorer/finder.
 Keep the README files here. Do not copy them into Scripts or Effects.
 
 In REAPER, open the Actions window, choose New action > Load ReaScript,
-and load these files from Scripts\REAPER-SC8850\:
-
-  SC8850_Part_Bridge.lua
-  SC8850_Part_Bridge_ShowUI.lua
-  SC8850_Part_Bridge_CreateControlTrack.lua
-  SC8850_Part_Bridge_CreateRecordTracks.lua
-  SC8850_Select_Bank_A.lua
-  SC8850_Select_Bank_B.lua
-  SC8850_Select_Bank_C.lua
-  SC8850_Select_Bank_D.lua
-  SC8850_Next_Instrument.lua
-  SC8850_Previous_Instrument.lua
-  SC8850_Next_Variation.lua
-  SC8850_Previous_Variation.lua
-
-Do not load the files in lib\. The navigator actions call those.
+and load every .lua file in Scripts\REAPER-SC8850\. Leave the files in
+lib\ unloaded. The actions call those.
 
 
 6. START THE PART BRIDGE AND ASSIGN THE PORTS
@@ -179,6 +165,48 @@ move the 88emu display.
 In the Actions window, select an action, click Add next to Shortcuts,
 and press the key you want.
 
+The SC8850_Button-* scripts press the matching keys on the 88emu front
+panel:
+
+  SC8850_Button-F1                F1
+  SC8850_Button-F2                F2
+  SC8850_Button-F3                F3
+  SC8850_Button-F4                F4
+  SC8850_Button-Edit              EDIT
+  SC8850_Button-Effects           EFFECTS
+  SC8850_Button-Var               VARIATION / Down
+  SC8850_Button-Inst              INSTRUMENT / Up
+  SC8850_Button-Dec               DEC
+  SC8850_Button-Inc               INC
+
+F1-F4 are the bank tabs on the play page, and the page keys in EDIT and
+EFFECTS. A tap of INC or DEC is one panel step. Holding the shortcut
+for 500 ms then streams VALUE-wheel detents, which the firmware steps
+faster than a held INC/DEC switch. Stepping stops when the shortcut is
+released. With the js_ReaScriptAPI extension installed, the scripts
+read the real key state, so the stop is quicker and fast repeated taps
+are told apart from a hold.
+
+These instrument and variation scripts are extra convenience actions.
+The example numpad layout below uses them for next and previous
+instrument and variation. The same jobs are also available from the
+panel-button scripts: INSTRUMENT/Up and VARIATION/Down.
+
+  SC8850_Next_Instrument          Next instrument
+  SC8850_Previous_Instrument      Previous instrument
+  SC8850_Next_Variation           Next variation
+  SC8850_Previous_Variation       Previous variation
+
+The MIDI bank A-D scripts switch the Part Bridge to that bank. A note
+on a MIDI channel then plays the part in that bank, so the sound
+changes with the bank. They also arm that bank's recording track in
+REAPER.
+
+  SC8850_Select_Bank_A            MIDI bank A
+  SC8850_Select_Bank_B            MIDI bank B
+  SC8850_Select_Bank_C            MIDI bank C
+  SC8850_Select_Bank_D            MIDI bank D
+
 Example numpad layout, Num Lock off.
 See Example-Reaper-NumPad-assign.png
 
@@ -190,9 +218,12 @@ See Example-Reaper-NumPad-assign.png
   PgUp     Bank B
   End      Bank C
   PgDn     Bank D
+  F1       SC-8850 F1
+  F2       SC-8850 F2
+  F3       SC-8850 F3
+  F4       SC-8850 F4
 
-Keep the Part Bridge running while you use the navigator or bank
-shortcuts.
+Keep the Part Bridge running while you use these shortcuts.
 
 
 10. IN PRACTICE
@@ -224,5 +255,6 @@ Example-88emu-MIDI-io.png          Windows MIDI settings
 Example-88emu-MIDI_Linux.png       Linux MIDI settings
 Example-Reaper-NumPad-assign.png   example shortcuts
 Scripts\REAPER-SC8850\             user actions
-Scripts\REAPER-SC8850\lib\         navigator engine and instrument data
+Scripts\REAPER-SC8850\lib\         navigator engine, instrument data,
+                                   INC/DEC hold helper
 Effects\REAPER-SC8850\             SC8850_Part_Bridge.jsfx

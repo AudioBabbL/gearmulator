@@ -5,6 +5,10 @@
 -- Closing the UI hides it; the bridge keeps running until this action is toggled off.
 -- Use SC8850_Part_Bridge_ShowUI.lua to reopen the UI while the bridge is running.
 -- Bank shortcuts: SC8850_Select_Bank_A.lua .. SC8850_Select_Bank_D.lua
+-- F-button shortcuts: SC8850_Button-F1.lua .. SC8850_Button-F4.lua
+-- Panel-button shortcuts: SC8850_Button-Edit.lua, SC8850_Button-Effects.lua,
+--   SC8850_Button-Var.lua, SC8850_Button-Inst.lua, SC8850_Button-Dec.lua, SC8850_Button-Inc.lua
+-- Holding INC/DEC after the first tap streams VALUE-wheel detents for fast stepping.
 -- Recording tracks: SC8850_Part_Bridge_CreateRecordTracks.lua
 -- Control track: SC8850_Part_Bridge_CreateControlTrack.lua
 --
@@ -30,6 +34,15 @@ local GMEM_NAME = "88emu_part_bridge"
 local BRIDGE_SECTION = "88emu_part_bridge"
 local VMK_DEVICE_NAME = nil
 local PROBE_DELAY = 0.12
+local INCDEC_REPEAT_STALE_MIN = 0.09
+local INCDEC_REPEAT_STALE_MAX = 0.35
+local INCDEC_INITIAL_STALE = 1.75
+local INCDEC_LOST_KEY_STALE = 0.50
+local INCDEC_HOLD_DELAY = 0.50
+local INCDEC_DETENTS_PER_TICK = 1
+local INCDEC_WHEEL_SLOW_TICKS = 5
+local INCDEC_WHEEL_SLOW_INTERVAL = 0.10
+local INCDEC_WHEEL_FAST_INTERVAL = 0.05
 local MAX_EVENTS_PER_SCAN = 512
 local BRIDGE_FX_NAME = "88emu Part Bridge"
 local UI_TITLE = "88emu Part Bridge"
@@ -76,6 +89,12 @@ reaper.atexit(function()
   reaper.SetExtState(BRIDGE_SECTION, "running", "0", false)
   reaper.SetExtState(BRIDGE_SECTION, "show_ui", "0", false)
   reaper.SetExtState(BRIDGE_SECTION, "request_bank", "", false)
+  reaper.SetExtState(BRIDGE_SECTION, "request_fbutton", "", false)
+  reaper.SetExtState(BRIDGE_SECTION, "request_button", "", false)
+  reaper.SetExtState(BRIDGE_SECTION, "incdec_hold", "", false)
+  reaper.SetExtState(BRIDGE_SECTION, "incdec_beat", "", false)
+  reaper.SetExtState(BRIDGE_SECTION, "incdec_started", "", false)
+  reaper.SetExtState(BRIDGE_SECTION, "incdec_keys", "", false)
   reaper.SetExtState(BRIDGE_SECTION, "request_create_tracks", "", false)
   reaper.SetExtState(BRIDGE_SECTION, "request_create_control_track", "", false)
   reaper.SetToggleCommandState(section_id, cmd_id, 0)
@@ -84,6 +103,47 @@ end)
 
 local last_midi_init_at = 0
 local last_midi_reinit_at = 0
+local last_incdec_wheel_at = 0
+local incdec_wheel_ticks = 0
+local last_incdec_beat = 0
+local last_incdec_started = 0
+local incdec_repeat_interval = 0.05
+
+local function clear_incdec_hold()
+  reaper.SetExtState(BRIDGE_SECTION, "incdec_hold", "", false)
+  reaper.SetExtState(BRIDGE_SECTION, "incdec_beat", "", false)
+  reaper.SetExtState(BRIDGE_SECTION, "incdec_started", "", false)
+  reaper.SetExtState(BRIDGE_SECTION, "incdec_keys", "", false)
+  last_incdec_wheel_at = 0
+  incdec_wheel_ticks = 0
+  last_incdec_beat = 0
+  incdec_repeat_interval = 0.05
+end
+
+-- true = shortcut still down, false = released, nil = key state unavailable
+local function incdec_captured_keys_down(started)
+  local keys = reaper.GetExtState(BRIDGE_SECTION, "incdec_keys")
+  if keys == "" or not reaper.JS_VKeys_GetState then
+    return nil
+  end
+  local cutoff = started > 0 and (started - 0.5) or -2
+  local state = reaper.JS_VKeys_GetState(cutoff)
+  if not state or #state < 8 then
+    return nil
+  end
+  local found = false
+  for vk_text in string.gmatch(keys, "%d+") do
+    found = true
+    local vk = tonumber(vk_text)
+    if not vk or vk < 1 or vk > #state or state:byte(vk) ~= 1 then
+      return false
+    end
+  end
+  if not found then
+    return nil
+  end
+  return true
+end
 
 local function midi_input_count()
   return math.max(reaper.GetNumMIDIInputs() or 0, reaper.GetMaxMidiInputs() or 0)
@@ -1025,6 +1085,12 @@ reaper.gmem_attach(GMEM_NAME)
 reaper.SetExtState(BRIDGE_SECTION, "running", "1", false)
 reaper.SetExtState(BRIDGE_SECTION, "show_ui", "0", false)
 reaper.SetExtState(BRIDGE_SECTION, "request_bank", "", false)
+reaper.SetExtState(BRIDGE_SECTION, "request_fbutton", "", false)
+reaper.SetExtState(BRIDGE_SECTION, "request_button", "", false)
+reaper.SetExtState(BRIDGE_SECTION, "incdec_hold", "", false)
+reaper.SetExtState(BRIDGE_SECTION, "incdec_beat", "", false)
+reaper.SetExtState(BRIDGE_SECTION, "incdec_started", "", false)
+reaper.SetExtState(BRIDGE_SECTION, "incdec_keys", "", false)
 reaper.SetExtState(BRIDGE_SECTION, "request_create_tracks", "", false)
 reaper.SetExtState(BRIDGE_SECTION, "request_create_control_track", "", false)
 
@@ -1077,6 +1143,86 @@ local function run()
     reaper.SetExtState(BRIDGE_SECTION, "request_bank", "", false)
     local group = tonumber(requested)
     if group then select_bank(group) end
+  end
+
+  local requested_f = reaper.GetExtState(BRIDGE_SECTION, "request_fbutton")
+  if requested_f ~= "" then
+    reaper.SetExtState(BRIDGE_SECTION, "request_fbutton", "", false)
+    local f = tonumber(requested_f)
+    if f and f >= 1 and f <= 4 then
+      send_command(0x12, f, true)
+      pending_probe_at = reaper.time_precise() + PROBE_DELAY
+    end
+  end
+
+  local requested_button = reaper.GetExtState(BRIDGE_SECTION, "request_button")
+  if requested_button ~= "" then
+    reaper.SetExtState(BRIDGE_SECTION, "request_button", "", false)
+    local button = tonumber(requested_button)
+    if button and button >= 0 and button <= 20 then
+      send_command(0x13, button, true)
+      pending_probe_at = reaper.time_precise() + PROBE_DELAY
+    end
+  end
+
+  local incdec_hold = reaper.GetExtState(BRIDGE_SECTION, "incdec_hold")
+  if incdec_hold == "inc" or incdec_hold == "dec" then
+    local now = reaper.time_precise()
+    local beat = tonumber(reaper.GetExtState(BRIDGE_SECTION, "incdec_beat")) or 0
+    local started = tonumber(reaper.GetExtState(BRIDGE_SECTION, "incdec_started")) or now
+    if started ~= last_incdec_started then
+      last_incdec_started = started
+      last_incdec_wheel_at = 0
+      incdec_wheel_ticks = 0
+    end
+    local keys_down = incdec_captured_keys_down(started)
+    local holding = false
+    if keys_down == false then
+      clear_incdec_hold()
+    elseif keys_down == true then
+      -- Key repeats stop when REAPER loses focus, and then it never sees the
+      -- key-up either. Do not let the wheel run on in that case.
+      local limit = beat > started and INCDEC_LOST_KEY_STALE or INCDEC_INITIAL_STALE
+      if now - beat > limit then
+        clear_incdec_hold()
+      else
+        holding = true
+      end
+    else
+      local repeating = beat > started
+      if beat ~= last_incdec_beat then
+        if last_incdec_beat > 0 and beat > last_incdec_beat then
+          local gap = beat - last_incdec_beat
+          if gap < 0.20 then
+            incdec_repeat_interval = gap
+          end
+        end
+        last_incdec_beat = beat
+      end
+      local repeat_stale = incdec_repeat_interval * 2.5
+      if repeat_stale < INCDEC_REPEAT_STALE_MIN then repeat_stale = INCDEC_REPEAT_STALE_MIN end
+      if repeat_stale > INCDEC_REPEAT_STALE_MAX then repeat_stale = INCDEC_REPEAT_STALE_MAX end
+      -- Before the wheel starts, a late repeat only pauses the hold. Clearing it
+      -- there would turn the next repeat into a new press and restart the timer.
+      local stale = INCDEC_INITIAL_STALE
+      if repeating then
+        stale = incdec_wheel_ticks > 0 and repeat_stale or INCDEC_LOST_KEY_STALE
+      end
+      if now - beat > stale then
+        clear_incdec_hold()
+      else
+        holding = repeating and now - beat <= repeat_stale
+      end
+    end
+    if holding and now - started >= INCDEC_HOLD_DELAY then
+      local interval = incdec_wheel_ticks < INCDEC_WHEEL_SLOW_TICKS and INCDEC_WHEEL_SLOW_INTERVAL or INCDEC_WHEEL_FAST_INTERVAL
+      if now - last_incdec_wheel_at >= interval then
+        local detents = incdec_hold == "inc" and INCDEC_DETENTS_PER_TICK or -INCDEC_DETENTS_PER_TICK
+        send_command(0x14, detents + 64, true)
+        last_incdec_wheel_at = now
+        incdec_wheel_ticks = incdec_wheel_ticks + 1
+      end
+    end
   end
 
   if reaper.GetExtState(BRIDGE_SECTION, "request_create_tracks") == "1" then
